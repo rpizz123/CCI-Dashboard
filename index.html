@@ -24,7 +24,7 @@ b.n{font-size:38px;display:block;line-height:1}
 .c{display:flex;flex-direction:column;gap:6px}.c h3{margin:0;font-size:17px}
 .st{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;font-size:12px;color:var(--mute)}
 .st span{border-top:5px solid var(--line)}.st span.on{border-color:var(--red);color:var(--ink)}
-.c[data-e]{cursor:pointer}.c[data-e]:hover{border-color:var(--red)}#info h2{margin-top:0}#info dt{font-weight:600;margin-top:10px}#info dd{margin:0;white-space:pre-wrap}.five{grid-template-columns:repeat(5,1fr)}.c button{align-self:flex-start;margin-top:auto}
+.c[data-e]{cursor:pointer}.c[data-e]:hover{border-color:var(--red)}#info h2{margin-top:0}#info dt{font-weight:600;margin-top:10px}#info dd{margin:0;white-space:pre-wrap}.five{grid-template-columns:repeat(5,1fr)}#times .t{display:grid;grid-template-columns:minmax(90px,160px) 1fr;gap:10px;align-items:center;width:100%;align-self:stretch;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left}.t i{display:block;height:10px;background:var(--red);border-radius:2px}.t i.done{background:var(--ok)}.c button{align-self:flex-start;margin-top:auto}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
 dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;width:min(480px,94vw)}
 dialog label{display:block;margin:6px 0;font-size:13px}dialog label>*{display:block;width:100%}
@@ -36,6 +36,7 @@ dialog label{display:block;margin:6px 0;font-size:13px}dialog label>*{display:bl
 <h2>Where projects are</h2><div id="pipe"></div>
 <div class="bar"><input id="q" placeholder="Search name, number or lead"><label><input type="checkbox" id="flag"> Needs attention only</label><button id="add">Add project</button></div>
 <div class="grid" id="list"></div>
+<h2>Time from signing to pricing</h2><div class="grid" id="avgs"></div><p><b class="bad">Red: still waiting.</b> <b class="ok">Green: pricing presented.</b> Longest first. Select a project for details.</p><div class="c" id="times"></div>
 </main>
 <dialog id="view"><div id="info"></div><div class="bar"><button id="edit">Edit project</button><button id="close">Close</button></div></dialog>
 <dialog id="dlg"><div id="fields"></div><div class="bar"><button id="save">Save project</button><button id="cancel">Cancel</button><button id="del">Delete project</button></div></dialog>
@@ -59,7 +60,7 @@ Zeit|26.4(8)-11 DBBRP|Hall Bath|Final inspections; Final accounting`);
 rows(1,`Waugh|26.3(9)-10LOIDBINTP|Kitchen/Int Reno|Signed 9/15/26; Selections 10/22; Start TBD
 Rosebrock|26.1-4(12) DBKRP|Kitchen/Int Reno|Signed 12/06/26; Start TBD`);
 rows(0,`Shrit|25.11-29DA|Interior renovation|Signed 11/10/25; Trade meeting 10/20; Pricing|3
-Thrash|26.5-12DA|Kitchen & Int Reno|Signed 5/15/26; Presented 11/16; Repricing|3
+Thrash|26.5-12DA|Kitchen & Int Reno|Signed 5/15/26; Trade meeting 10/08; Presented 11/16; Repricing|3
 Bradshaw|26.6-23LOI|Whole house reno|Signed 6/26/26; Karl working on revisions 12/03|2
 Pfaller|26.6-24LOI|Bedroom Addition|Signed 6/26/26; Design review 10/19; Trade meeting 12/14|2
 Wescott|26.7-25DA|Outdoor Entertaining Area|Signed 7/24/26; Measured 8/18; Working on contract, Dec present|3
@@ -82,27 +83,36 @@ const all=()=>Object.entries({...seed,...over}).filter(([,p])=>!p.gone);
 const flagged=p=>p.stage==2&&(p.happy=='No'||p.sched=='Yes'||p.budget=='Yes'||p.drive=='No');
 // Signed date: the saved field, otherwise read from the status notes
 function signedOn(p){if(p.signed)return p.signed;const m=String(p.status||'').match(/(?:Signed(?: LOI)?|retainer) (\d+)\/(\d+)\/(\d+)/i);return m?`${m[3].length==2?'20':''}${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`:''}
-function days(p){const s=signedOn(p);if(!s)return null;const t=new Date();return Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.parse(s))/864e5)}
+// Milestone dates: the saved field, otherwise read from the status notes (2026)
+function noted(p,key,re){if(p[key])return p[key];const m=String(p.status||'').match(re);return m?`2026-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`:''}
+const tradeOn=p=>noted(p,'trade',/Trade meeting (\d+)\/(\d+)/i),pricedOn=p=>noted(p,'priced',/Presented (\d+)\/(\d+)/i);
+const since=(p,end)=>{const s=signedOn(p);return s&&end?Math.round((Date.parse(end)-Date.parse(s))/864e5):null};
+function days(p){const t=new Date(),now=new Date(Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())).toISOString().slice(0,10);return since(p,pricedOn(p)||now)}
+const avg=v=>{const d=v.filter(x=>x!=null);return d.length?Math.round(d.reduce((x,y)=>x+y,0)/d.length):'–'};
+const clock=p=>days(p)==null?'No signed date':days(p)+(pricedOn(p)?' days from signing to pricing':' days since signing, not yet priced');
 function draw(){
   const a=all().map(x=>x[1]),prod=a.filter(p=>p.stage==2),c=f=>prod.filter(f).length;
-  $('metrics').innerHTML=[[a.filter(p=>p.stage<4).length,'Open projects'],[c(p=>p.happy=='Yes')+' / '+prod.length,'Production clients happy'],[c(p=>p.sched=='Yes'),'Schedule concerns',1],[c(p=>p.budget=='Yes'),'Budget concerns',1],[c(p=>p.drive=='No'),'Drive folders not updated',1],[(d=>d.length?Math.round(d.reduce((x,y)=>x+y,0)/d.length):0)(a.filter(p=>p.stage==0).map(days).filter(x=>x!=null)),'Avg. days since signing (in design)']].map(([v,l,w])=>`<div class="m"><b class="n ${w&&v?'bad':''}">${v}</b>${l}</div>`).join('');
+  $('metrics').innerHTML=[[a.filter(p=>p.stage<4).length,'Open projects'],[c(p=>p.happy=='Yes')+' / '+prod.length,'Production clients happy'],[c(p=>p.sched=='Yes'),'Schedule concerns',1],[c(p=>p.budget=='Yes'),'Budget concerns',1],[c(p=>p.drive=='No'),'Drive folders not updated',1],[avg(a.filter(p=>p.stage==0&&!pricedOn(p)).map(days)),'Avg. days waiting for pricing'],[avg(a.map(p=>since(p,tradeOn(p)))),'Avg. days signing to trade meeting'],[avg(a.map(p=>since(p,pricedOn(p)))),'Avg. days signing to pricing']].map(([v,l,w])=>`<div class="m"><b class="n ${w&&v?'bad':''}">${v}</b>${l}</div>`).join('');
   $('pipe').innerHTML=STAGES.map((s,i)=>`<button data-s="${i}" aria-pressed="${i==stage}"><b class="n">${a.filter(p=>p.stage==i).length}</b>${s}</button>`).join('');
   const q=$('q').value.toLowerCase();
   // A search looks across every stage
-  $('list').innerHTML=all().filter(([,p])=>(q?[p.name,p.num,p.lead].join(' ').toLowerCase().includes(q):p.stage==stage||$('flag').checked)&&(!$('flag').checked||flagged(p))).sort((x,y)=>stage==0?(days(y[1])??-1)-(days(x[1])??-1):0).map(([id,p])=>{
+  $('list').innerHTML=all().filter(([,p])=>(q?[p.name,p.num,p.lead].join(' ').toLowerCase().includes(q):p.stage==stage||$('flag').checked)&&(!$('flag').checked||flagged(p))).sort((x,y)=>stage==0?(pricedOn(x[1])?1:0)-(pricedOn(y[1])?1:0)||(days(y[1])??-1)-(days(x[1])??-1):0).map(([id,p])=>{
     let h=`<h3>${esc(p.name)}</h3><div class="mu">${esc([p.num&&'#'+p.num,p.scope,q&&STAGES[p.stage]].filter(Boolean).join(', '))}</div>`;
-    if(p.stage==0)h+=`<div><b>${days(p)==null?'No signed date':days(p)+' days since signing'}</b></div><div class="st">${STEPS.map((s,i)=>`<span class="${i<=p.step?'on':''}">${s}</span>`).join('')}</div>`;
+    if(p.stage==0)h+=`<div><b>${clock(p)}</b>${since(p,tradeOn(p))==null?'':`<br>Trade meeting at day ${since(p,tradeOn(p))}`}</div><div class="st">${STEPS.map((s,i)=>`<span class="${i<=p.step?'on':''}">${s}</span>`).join('')}</div>`;
     if(p.stage==2){const t=(l,bad)=>`<span class="${bad?'bad':'ok'}">${l}</span>`;
       h+=`<div>Lead: ${esc(p.lead)}</div><div class="bar">${t(p.happy=='No'?'Client unhappy':'Client happy',p.happy=='No')}${t(p.sched=='Yes'?'Schedule concern':'Schedule OK',p.sched=='Yes')}${t(p.budget=='Yes'?'Budget concern':'Budget OK',p.budget=='Yes')}${t(p.drive=='No'?'Drive not updated':'Drive updated',p.drive=='No')}</div><div><b>Goal:</b> ${esc(p.goal)}</div>${p.need?`<div><b>Needs:</b> ${esc(p.need)}</div>`:''}`}
     else h+=`<div>${esc(p.status)}</div>`;
     return `<div class="c" data-e="${esc(id)}">${h}<button>View details</button></div>`}).join('')||'<p>No projects match.</p>';
+  $('avgs').innerHTML=[['Average wait, not yet priced',a.filter(p=>p.stage==0&&!pricedOn(p)).map(days)],['Average signing to trade meeting',a.map(p=>since(p,tradeOn(p)))],['Average signing to pricing',a.map(p=>since(p,pricedOn(p)))]].map(([l,v])=>{const k=v.filter(x=>x!=null).length;return `<div class="m"><b class="n">${avg(v)}</b>${l}, in days<div class="mu">From ${k} project${k==1?'':'s'}</div></div>`}).join('');
+  const tl=all().filter(([,p])=>days(p)!=null&&(p.stage==0||pricedOn(p))).sort((x,y)=>days(y[1])-days(x[1])),max=Math.max(1,...tl.map(x=>days(x[1])));
+  $('times').innerHTML=tl.map(([id,p])=>{const done=pricedOn(p),m=since(p,tradeOn(p));return `<button class="t" data-e="${esc(id)}"><span>${esc(p.name)}</span><span><i class="${done?'done':''}" style="width:${Math.max(1,days(p)/max*100)}%"></i>${days(p)} days ${done?'to pricing':'and waiting'}${m==null?'':`, trade meeting at day ${m}`}</span></button>`}).join('')||'<p>No signed dates yet.</p>';
   if(document.activeElement!=$('week'))$('week').value=meta.week||'';
 }
-const F=[['name','Client'],['num','Project #'],['scope','Scope'],['signed','Date signed'],['stage','Stage',STAGES],['step','Design step',STEPS],['lead','Lead'],['happy','Client happy',['Yes','No']],['sched','Schedule concern',['No','Yes']],['budget','Budget concern',['No','Yes']],['drive','Drive folder updated',['Yes','No']],['goal','Goal for the week'],['need','What do you need?'],['status','Status notes (other stages)'],['notes','Detailed notes']];
+const F=[['name','Client'],['num','Project #'],['scope','Scope'],['signed','Date signed'],['trade','Trade meeting'],['priced','Pricing presented'],['stage','Stage',STAGES],['step','Design step',STEPS],['lead','Lead'],['happy','Client happy',['Yes','No']],['sched','Schedule concern',['No','Yes']],['budget','Budget concern',['No','Yes']],['drive','Drive folder updated',['Yes','No']],['goal','Goal for the week'],['need','What do you need?'],['status','Status notes (other stages)'],['notes','Detailed notes']];
 function open(id){
   editing=id;const p=({...seed,...over})[id]||{stage};
   $('fields').innerHTML=F.map(([k,l,o])=>`<label>${l}${o?`<select id="f_${k}">${o.map((v,i)=>{const val=k=='stage'||k=='step'?i:v;return `<option value="${val}" ${p[k]==val?'selected':''}>${v}</option>`}).join('')}</select>`:`<input id="f_${k}" value="${esc(p[k])}">`}</label>`).join('');
-  $('f_signed').type='date';$('f_signed').value=signedOn(p);
+  for(const[k,f]of[['signed',signedOn],['trade',tradeOn],['priced',pricedOn]]){$('f_'+k).type='date';$('f_'+k).value=f(p)}
   $('del').textContent='Delete project';$('dlg').showModal();
 }
 async function put(path,val){
@@ -122,7 +132,7 @@ function show(id){
   let rows=[['Project #',p.num&&esc(p.num)],['Scope',esc(p.scope)],['Current stage',STAGES[p.stage]]];
   if(p.stage==2)rows.push(['Lead',esc(p.lead)],['Client happy',esc(p.happy)],['Schedule concern',esc(p.sched)],['Budget concern',esc(p.budget)],['Drive folder updated',esc(p.drive)],['Goal for the week',list(p.goal)],['What is needed',list(p.need)]);
   else rows.push(['Status and key dates',list(p.status)]);
-  if(p.stage==0)rows.unshift(['Days since signing',days(p)==null?'No signed date':days(p)]);
+  if(signedOn(p))rows.unshift(['Time to pricing',clock(p)],['Trade meeting',esc(tradeOn(p))],['Pricing presented',esc(pricedOn(p))]);
   rows.push(['Notes',esc(p.notes)]);
   $('info').innerHTML=`<h2>${esc(p.name)}</h2>${track(STAGES,p.stage)}${p.stage==0?'<p>Design progress</p>'+track(STEPS,p.step):''}<dl>${rows.filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   $('view').showModal();
@@ -130,6 +140,7 @@ function show(id){
 $('list').onclick=e=>{const c=e.target.closest('[data-e]');if(c)show(c.dataset.e)};
 $('edit').onclick=()=>{$('view').close();open(viewing)};
 $('close').onclick=()=>$('view').close();
+$('times').onclick=$('list').onclick;
 $('pipe').onclick=e=>{const b=e.target.closest('button');if(b){stage=+b.dataset.s;$('flag').checked=false;$('q').value='';draw()}};
 $('q').oninput=$('flag').onchange=draw;
 $('week').onchange=e=>{meta={week:e.target.value};put('meta/week',meta)};
